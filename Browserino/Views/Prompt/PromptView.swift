@@ -8,11 +8,22 @@
 import AppKit
 import SwiftUI
 
+private struct BrowserPromptEntry: Identifiable {
+    var id: String
+    let browserURL: URL
+    let bundle: Bundle
+    let profileDirectory: String?
+    let profile: BrowserProfile?
+    let browserDisplayName: String
+    let shortcut: String?
+}
+
 struct PromptView: View {
     @AppStorage("browsers") private var browsers: [URL] = []
     @AppStorage("hiddenBrowsers") private var hiddenBrowsers: [URL] = []
     @AppStorage("apps") private var apps: [App] = []
     @AppStorage("shortcuts") private var shortcuts: [String: String] = [:]
+    @AppStorage("profilesEnabled") private var profilesEnabled: [String: Bool] = [:]
 
     @AppStorage("copy_closeAfterCopy") private var closeAfterCopy: Bool = false
     @AppStorage("copy_alternativeShortcut") private var alternativeShortcut: Bool = false
@@ -39,6 +50,56 @@ struct PromptView: View {
         browsers.filter { !hiddenBrowsers.contains($0) }
     }
 
+    /// When `true`, show per-profile rows for Chromium browsers that have multiple profiles.
+    private func profilesFeatureOn(for bundleId: String) -> Bool {
+        profilesEnabled[bundleId] != false
+    }
+
+    private var browserEntries: [BrowserPromptEntry] {
+        visibleBrowsers.flatMap { browserURL -> [BrowserPromptEntry] in
+            guard let bundle = Bundle(url: browserURL),
+                  let bid = bundle.bundleIdentifier
+            else {
+                return []
+            }
+            let name = (bundle.infoDictionary?["CFBundleName"] as? String) ?? bid
+            let profiles = BrowserUtil.loadProfiles(for: browserURL)
+
+            if BrowserUtil.isChromiumBrowser(bundleIdentifier: bid),
+               profilesFeatureOn(for: bid),
+               profiles.count > 1
+            {
+                return profiles.enumerated().map { index, profile in
+                    BrowserPromptEntry(
+                        id: "\(browserURL.path)|\(profile.profileDirectoryName)",
+                        browserURL: browserURL,
+                        bundle: bundle,
+                        profileDirectory: profile.profileDirectoryName,
+                        profile: profile,
+                        browserDisplayName: name,
+                        shortcut: index == 0 ? shortcuts[bid] : nil
+                    )
+                }
+            }
+
+            return [
+                BrowserPromptEntry(
+                    id: browserURL.path,
+                    browserURL: browserURL,
+                    bundle: bundle,
+                    profileDirectory: nil,
+                    profile: nil,
+                    browserDisplayName: name,
+                    shortcut: shortcuts[bid]
+                ),
+            ]
+        }
+    }
+
+    private var totalItemCount: Int {
+        appsForUrls.count + browserEntries.count
+    }
+
     func openUrlsInApp(app: App) {
         let urls =
             if app.schemeOverride.isEmpty {
@@ -58,8 +119,53 @@ struct PromptView: View {
         BrowserUtil.openURL(
             urls,
             app: app.app,
-            isIncognito: false
+            isIncognito: false,
+            profileDirectory: nil
         )
+    }
+
+    private func openBrowserEntry(_ entry: BrowserPromptEntry, isIncognito: Bool) {
+        BrowserUtil.openURL(
+            urls,
+            app: entry.browserURL,
+            isIncognito: isIncognito,
+            profileDirectory: entry.profileDirectory
+        )
+    }
+
+    @ViewBuilder
+    private func browserRowView(entry: BrowserPromptEntry, globalIndex: Int) -> some View {
+        if let profile = entry.profile {
+            ProfilePromptItem(
+                profile: profile,
+                browserDisplayName: entry.browserDisplayName,
+                bundle: entry.bundle,
+                shortcut: entry.shortcut
+            ) {
+                openBrowserEntry(entry, isIncognito: NSEvent.modifierFlags.contains(.shift))
+            }
+            .id(globalIndex)
+            .buttonStyle(
+                SelectButtonStyle(
+                    selected: selected == globalIndex
+                )
+            )
+        } else {
+            PromptItem(
+                browser: entry.browserURL,
+                urls: urls,
+                bundle: entry.bundle,
+                shortcut: entry.shortcut
+            ) {
+                openBrowserEntry(entry, isIncognito: NSEvent.modifierFlags.contains(.shift))
+            }
+            .id(globalIndex)
+            .buttonStyle(
+                SelectButtonStyle(
+                    selected: selected == globalIndex
+                )
+            )
+        }
     }
 
     var body: some View {
@@ -86,32 +192,13 @@ struct PromptView: View {
                                     )
                                 }
                             }
-                            
+
                             Divider()
                         }
-                        
-                        ForEach(Array(visibleBrowsers.enumerated()), id: \.offset) {
-                            index, browser in
-                            if let bundle = Bundle(url: browser) {
-                                PromptItem(
-                                    browser: browser,
-                                    urls: urls,
-                                    bundle: bundle,
-                                    shortcut: shortcuts[bundle.bundleIdentifier!]
-                                ) {
-                                    BrowserUtil.openURL(
-                                        urls,
-                                        app: browser,
-                                        isIncognito: NSEvent.modifierFlags.contains(.shift)
-                                    )
-                                }
-                                .id(index + (appsAtTop ? appsForUrls.count : 0))
-                                .buttonStyle(
-                                    SelectButtonStyle(
-                                        selected: selected == index + (appsAtTop ? appsForUrls.count : 0)
-                                    )
-                                )
-                            }
+
+                        ForEach(Array(browserEntries.enumerated()), id: \.1.id) { offset, entry in
+                            let globalIndex = offset + (appsAtTop ? appsForUrls.count : 0)
+                            browserRowView(entry: entry, globalIndex: globalIndex)
                         }
 
                         if !appsForUrls.isEmpty && !appsAtTop {
@@ -127,10 +214,10 @@ struct PromptView: View {
                                     ) {
                                         openUrlsInApp(app: app)
                                     }
-                                    .id(visibleBrowsers.count + index)
+                                    .id(browserEntries.count + index)
                                     .buttonStyle(
                                         SelectButtonStyle(
-                                            selected: selected == visibleBrowsers.count + index
+                                            selected: selected == browserEntries.count + index
                                         )
                                     )
                                 }
@@ -146,59 +233,19 @@ struct PromptView: View {
                         selected = max(0, selected - 1)
                         scrollViewProxy.scrollTo(selected, anchor: .center)
                     } else if command == .down {
-                        selected = min(visibleBrowsers.count + appsForUrls.count - 1, selected + 1)
+                        selected = min(max(0, totalItemCount - 1), selected + 1)
                         scrollViewProxy.scrollTo(selected, anchor: .center)
                     }
                 }
                 .background {
                     Button(action: {
-                        if appsAtTop {
-                            if selected < appsForUrls.count {
-                                openUrlsInApp(app: appsForUrls[selected])
-                            } else {
-                                BrowserUtil.openURL(
-                                    urls,
-                                    app: visibleBrowsers[selected - appsForUrls.count],
-                                    isIncognito: false
-                                )
-                            }
-                        } else {
-                            if selected < visibleBrowsers.count {
-                                BrowserUtil.openURL(
-                                    urls,
-                                    app: visibleBrowsers[selected],
-                                    isIncognito: false
-                                )
-                            } else {
-                                openUrlsInApp(app: appsForUrls[selected - visibleBrowsers.count])
-                            }
-                        }
+                        handleDefaultAction(isIncognito: false)
                     }) {}
                     .opacity(0)
                     .keyboardShortcut(.defaultAction)
 
                     Button(action: {
-                        if appsAtTop {
-                            if selected < appsForUrls.count {
-                                openUrlsInApp(app: appsForUrls[selected])
-                            } else {
-                                BrowserUtil.openURL(
-                                    urls,
-                                    app: visibleBrowsers[selected - appsForUrls.count],
-                                    isIncognito: true
-                                )
-                            }
-                        } else {
-                            if selected < visibleBrowsers.count {
-                                BrowserUtil.openURL(
-                                    urls,
-                                    app: visibleBrowsers[selected],
-                                    isIncognito: true
-                                )
-                            } else {
-                                openUrlsInApp(app: appsForUrls[selected - visibleBrowsers.count])
-                            }
-                        }
+                        handleDefaultAction(isIncognito: true)
                     }) {}
                     .opacity(0)
                     .keyboardShortcut(.return, modifiers: [.shift])
@@ -250,6 +297,26 @@ struct PromptView: View {
         .background(BlurredView())
         .opacity(opacityAnimation)
         .edgesIgnoringSafeArea(.all)
+    }
+
+    private func handleDefaultAction(isIncognito: Bool) {
+        if appsAtTop {
+            if selected < appsForUrls.count {
+                openUrlsInApp(app: appsForUrls[selected])
+            } else {
+                let idx = selected - appsForUrls.count
+                guard idx >= 0, idx < browserEntries.count else { return }
+                openBrowserEntry(browserEntries[idx], isIncognito: isIncognito)
+            }
+        } else {
+            if selected < browserEntries.count {
+                openBrowserEntry(browserEntries[selected], isIncognito: isIncognito)
+            } else {
+                let idx = selected - browserEntries.count
+                guard idx >= 0, idx < appsForUrls.count else { return }
+                openUrlsInApp(app: appsForUrls[idx])
+            }
+        }
     }
 }
 

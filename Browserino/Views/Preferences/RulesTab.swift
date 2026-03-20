@@ -59,14 +59,19 @@ struct RuleItem: View {
             .buttonStyle(.plain)
             
             Spacer()
-            
-            
-            Text(bundle.infoDictionary!["CFBundleName"] as! String)
-                .font(
-                    .system(size: 14)
-                )
-            
-            
+
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(bundle.infoDictionary!["CFBundleName"] as! String)
+                    .font(
+                        .system(size: 14)
+                    )
+                if let pd = rule.profileDirectory {
+                    Text(pd)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Spacer()
                 .frame(width: 8)
             

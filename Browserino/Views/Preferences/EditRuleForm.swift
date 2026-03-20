@@ -67,11 +67,28 @@ struct RuleForm: View {
     @State private var regex: String = ""
     @State private var testUrls: String = "https://github.com/AlexStrNik/Browserino\nhttps://x.com/alexstrnik"
     @State private var url: URL?
+    /// Empty string means “browser default / last used profile”.
+    @State private var profileDirectoryTag: String = ""
     
     private var compiledRegex: Regex<AnyRegexOutput>? {
         return try? Regex(regex).ignoresCase()
     }
     
+    private var chromiumProfiles: [BrowserProfile] {
+        guard let url else { return [] }
+        return BrowserUtil.loadProfiles(for: url)
+    }
+
+    private var isChromiumTarget: Bool {
+        guard let url,
+              let bundle = Bundle(url: url),
+              let id = bundle.bundleIdentifier
+        else {
+            return false
+        }
+        return BrowserUtil.isChromiumBrowser(bundleIdentifier: id)
+    }
+
     private var attributtedText: AttributedString {
         var string = AttributedString(testUrls)
         guard let compiledRegex else {
@@ -137,6 +154,20 @@ struct RuleForm: View {
                         .foregroundStyle(.secondary)
                 }
             }
+
+            if isChromiumTarget, !chromiumProfiles.isEmpty {
+                Spacer()
+                    .frame(height: 16)
+
+                Picker("Chromium profile:", selection: $profileDirectoryTag) {
+                    Text("Default (last used)").tag("")
+                    ForEach(chromiumProfiles) { profile in
+                        Text("\(profile.profileDisplayName)  (\(profile.profileDirectoryName))")
+                            .tag(profile.profileDirectoryName)
+                    }
+                }
+                .font(.system(size: 14))
+            }
             
             Spacer()
                 .frame(height: 32)
@@ -162,7 +193,8 @@ struct RuleForm: View {
                     onSave(
                         Rule(
                             regex: regex,
-                            app: url
+                            app: url,
+                            profileDirectory: profileDirectoryTag.isEmpty ? nil : profileDirectoryTag
                         )
                     )
                 }) {
@@ -177,6 +209,21 @@ struct RuleForm: View {
         .onAppear {
             regex = rule?.regex ?? ""
             url = rule?.app
+            profileDirectoryTag = rule?.profileDirectory ?? ""
+        }
+        .onChange(of: url) { newUrl in
+            guard let newUrl,
+                  let bundle = Bundle(url: newUrl),
+                  let id = bundle.bundleIdentifier,
+                  BrowserUtil.isChromiumBrowser(bundleIdentifier: id)
+            else {
+                profileDirectoryTag = ""
+                return
+            }
+            let valid = Set(BrowserUtil.loadProfiles(for: newUrl).map(\.profileDirectoryName))
+            if !profileDirectoryTag.isEmpty, !valid.contains(profileDirectoryTag) {
+                profileDirectoryTag = ""
+            }
         }
     }
 }

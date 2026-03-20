@@ -10,7 +10,7 @@ import AppKit
 
 class BrowserinoWindow: NSPanel {
     static let selectorWidth: CGFloat = 250
-    static let selectorHeight: CGFloat = 200
+    static let selectorHeight: CGFloat = 280
     
     public convenience init() {
         self.init(
