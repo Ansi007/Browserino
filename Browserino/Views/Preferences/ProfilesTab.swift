@@ -107,7 +107,7 @@ struct ProfilesTab: View {
             .foregroundStyle(.primary.opacity(0.5))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.bottom, 20)
+        .padding(20)
     }
 }
 

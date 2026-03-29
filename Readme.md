@@ -4,6 +4,8 @@
 
 Browserino is a tiny browser selector for MacOS written in SwiftUI. Just set as default browser, assign shortcuts, and now you can choose in which application you want to open the link.
 
+This fork ([Ansi007/Browserino](https://github.com/Ansi007/Browserino)) adds **Chromium profile support**: when you pick Chrome, Brave, Edge, or similar, you can open links in a specific profile (see **Preferences → Profiles**). See [CREDITS.md](CREDITS.md) for attribution.
+
 Inspired by great [Browserosaurus](https://github.com/will-stone/browserosaurus), but a little bit faster and smaller thanks to native code, and fixes annoying Electron bug.
 
 # Installation
