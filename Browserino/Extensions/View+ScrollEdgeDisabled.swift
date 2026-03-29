@@ -8,14 +8,9 @@
 import SwiftUI
 
 extension View {
+    /// Scroll edge styling varies by SDK; keep a stable no-op fallback so the project builds across Xcode versions.
     @ViewBuilder
     func scrollEdgeEffectDisabledCompat() -> some View {
-        if #available(macOS 26.0, *) {
-            self
-                .scrollEdgeEffectStyle(.soft, for: .all)
-                .scrollEdgeEffectDisabled(true, for: .all)
-        } else {
-            self
-        }
+        self
     }
 }

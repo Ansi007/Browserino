@@ -100,7 +100,7 @@ struct BrowsersTab: View {
             .foregroundStyle(.primary.opacity(0.5))
             .frame(maxWidth: .infinity)
         }
-        .padding(.bottom, 20)
+        .padding(20)
     }
 }
 
